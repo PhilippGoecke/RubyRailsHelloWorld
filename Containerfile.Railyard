@@ -342,8 +342,8 @@ RUN printf '%s\n' \
   '      </style></head><body><main class="wrap"><div class="hero"><div><div class="eyebrow">Registry storage</div><h1>Overview</h1></div><div class="total"><strong>#{size_label(total)}</strong><span>#{images.length} #{images.length == 1 ? "image" : "images"}</span></div></div>#{cards.empty? ? "<div class=\"empty\">No stored images yet</div>" : cards}</main></body></html>' \
   '    HTML' \
   '  end' \
-  'end' > app/controllers/overview_controller.rb \
-  && sed -i '0,/^Rails.application.routes.draw do/s//&\n  root "overview#index"/' config/routes.rb
+  'end' > app/controllers/overview_controller.rb
+  #&& sed -i '0,/^Rails.application.routes.draw do/s//&\n  root "overview#index"/' config/routes.rb
 
 EXPOSE 5000
 
