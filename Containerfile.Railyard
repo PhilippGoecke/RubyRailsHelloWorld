@@ -51,7 +51,7 @@ RUN bundle init \
 COPY --chown=rails:rails <<'EOF' config/routes.rb
 Rails.application.routes.draw do
   get "up" => "rails/health#show", as: :rails_health_check
-  root to: "welcome#index"
+  root to: "overview#index"
 
   get "/v2", to: "registry#base", format: false
   get "/v2/", to: "registry#base", format: false
@@ -288,8 +288,8 @@ RUN mkdir config/certificates \
 RUN printf '%s\n' \
   'class OverviewController < ActionController::Base' \
   '  def index' \
-  '    root = Rails.root.join("storage")' \
-  '    images = Dir.children(root).sort.map { |n| node(root.join(n)) }' \
+  '    storage_root = Rails.root.join("storage")' \
+  '    images = Dir.children(storage_root).sort.map { |n| node(storage_root.join(n)) }' \
   '    render json: { total_size: images.sum { |i| i[:size] }, images: images }' \
   '  end' \
   '' \
@@ -303,8 +303,8 @@ RUN printf '%s\n' \
   '      { name: File.basename(path), size: File.size(path) }' \
   '    end' \
   '  end' \
-  'end' > app/controllers/overview_controller.rb \
-  && sed -i '0,/^Rails.application.routes.draw do/s//&\n  root "overview#index"/' config/routes.rb
+  'end' > app/controllers/overview_controller.rb
+  #&& sed -i '0,/^Rails.application.routes.draw do/s//&\n  root "overview#index"/' config/routes.rb
 
 EXPOSE 5000
 
