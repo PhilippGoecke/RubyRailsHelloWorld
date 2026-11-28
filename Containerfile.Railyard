@@ -289,8 +289,11 @@ RUN printf '%s\n' \
   'class OverviewController < ActionController::Base' \
   '  def index' \
   '    storage_root = Rails.root.join("storage", "registry")' \
-  '    FileUtils.mkdir_p(storage_root)' \
-  '    images = Dir.children(storage_root).sort.map { |name| node(storage_root.join(name)) }' \
+  '    repos_root = storage_root.join("repos")' \
+  '    blobs_root = storage_root.join("blobs")' \
+  '    FileUtils.mkdir_p([repos_root, blobs_root])' \
+  '    images = Dir.children(repos_root).sort.map { |name| node(repos_root.join(name)) }' \
+  '    images << node(blobs_root)' \
   '    total = images.sum { |image| image[:size] }' \
   '    render html: page(images, total).html_safe, layout: false' \
   '  end' \
@@ -349,4 +352,4 @@ EXPOSE 5000
 
 HEALTHCHECK --interval=35s --timeout=4s CMD curl --insecure --fail https://localhost:5000/up || exit 1
 
-CMD ["bundle", "exec", "puma", "-b", "ssl://[::]:5000?key=config/certificates/localhost.key&cert=config/certificates/localhost.crt&ca=config/certificates/localhost.crt&verify_mode=none&ssl_min_version=TLS1_2_VERSION&ssl_max_version=TLS1_3_VERSION"]^
+CMD ["bundle", "exec", "puma", "-b", "ssl://[::]:5000?key=config/certificates/localhost.key&cert=config/certificates/localhost.crt&ca=config/certificates/localhost.crt&verify_mode=none&ssl_min_version=TLS1_2_VERSION&ssl_max_version=TLS1_3_VERSION"]
