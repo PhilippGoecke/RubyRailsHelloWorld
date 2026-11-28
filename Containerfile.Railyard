@@ -284,6 +284,28 @@ VOLUME /rails/demo/storage
 RUN mkdir config/certificates \
   && openssl req -x509 -sha256 -nodes -newkey rsa:4096 -keyout config/certificates/localhost.key -out config/certificates/localhost.crt -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1" -days 365
 
+# root route: overview of all container images, their sub-elements and sizes
+RUN printf '%s\n' \
+  'class OverviewController < ActionController::Base' \
+  '  def index' \
+  '    root = Rails.root.join("storage")' \
+  '    images = Dir.children(root).sort.map { |n| node(root.join(n)) }' \
+  '    render json: { total_size: images.sum { |i| i[:size] }, images: images }' \
+  '  end' \
+  '' \
+  '  private' \
+  '' \
+  '  def node(path)' \
+  '    if File.directory?(path)' \
+  '      children = Dir.children(path).sort.map { |n| node(path.join(n)) }' \
+  '      { name: File.basename(path), size: children.sum { |c| c[:size] }, children: children }' \
+  '    else' \
+  '      { name: File.basename(path), size: File.size(path) }' \
+  '    end' \
+  '  end' \
+  'end' > app/controllers/overview_controller.rb \
+  && sed -i '0,/^Rails.application.routes.draw do/s//&\n  root "overview#index"/' config/routes.rb
+
 EXPOSE 5000
 
 HEALTHCHECK --interval=35s --timeout=4s CMD curl --insecure --fail https://localhost:5000/up || exit 1
