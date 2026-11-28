@@ -288,7 +288,7 @@ RUN mkdir config/certificates \
 RUN printf '%s\n' \
   'class OverviewController < ActionController::Base' \
   '  def index' \
-  '    storage_root = Rails.root.join("storage")' \
+  '    storage_root = Rails.root.join("storage", "registry")' \
   '    FileUtils.mkdir_p(storage_root)' \
   '    images = Dir.children(storage_root).sort.map { |name| node(storage_root.join(name)) }' \
   '    total = images.sum { |image| image[:size] }' \
