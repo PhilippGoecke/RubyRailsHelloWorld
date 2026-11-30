@@ -75,6 +75,7 @@ require "fileutils"
 class RegistryController < ApplicationController
   skip_forgery_protection
   before_action :set_headers
+  before_action :reject_writes_when_readonly!, only: %i[start_upload patch_upload finish_upload delete_blob put_manifest delete_manifest]
   before_action :authenticate!, except: %i[base catalog show_blob show_manifest tags]
   before_action :validate_name, if: -> { params[:name].present? }
 
@@ -203,6 +204,11 @@ class RegistryController < ApplicationController
     response.headers["Docker-Distribution-API-Version"] = "registry/2.0"
   end
 
+  def reject_writes_when_readonly!
+    readonly = ENV.fetch("REGISTRY_READONLY", "false").match?(/\A(?:1|true|yes|on)\z/i)
+    registry_error(405, "UNSUPPORTED") if readonly
+  end
+
   # Push/delete require basic auth (REGISTRY_USER / REGISTRY_PASSWORD); pull is public.
   def authenticate!
     user = ENV.fetch("REGISTRY_USER", "admin")
@@ -275,6 +281,7 @@ RUN mkdir -p tmp/sockets tmp/pids tmp/cache log storage
 
 ENV RAILS_ENV=production
 ENV REGISTRY_USER=admin
+ENV REGISTRY_READONLY=false
 # override REGISTRY_PASSWORD at runtime
 ENV REGISTRY_PASSWORD=changeme
 
