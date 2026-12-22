@@ -1,0 +1,140 @@
+FROM debian:trixie-slim as install
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+#SHELL ["/bin/bash", "-c"]
+RUN rm /bin/sh \
+  && ln -s /bin/bash /bin/sh
+
+# install dependencies
+RUN apt update && apt upgrade -y \
+  && apt install -y --no-install-recommends --no-install-suggests ca-certificates git curl libyaml-dev build-essential libssl-dev zlib1g-dev \
+  && rm -rf "/var/lib/apt/lists/*" \
+  && rm -rf /var/cache/apt/archives
+
+# add user and set home directory
+ARG USER=rails
+RUN useradd --create-home --shell /bin/bash $USER
+ARG HOME="/home/$USER"
+WORKDIR $HOME
+USER $USER
+
+# install Ruby, Node.js, Yarn
+ENV NODE_VERSION=26.13.1
+RUN git clone --depth 1 https://github.com/nvm-sh/nvm.git ~/.nvm \
+  && cd .nvm \
+  && . $HOME/.nvm/nvm.sh \
+  && nvm --version \
+  && nvm install $NODE_VERSION \
+  && npm --version \
+  && npm install --global yarn \
+  && which yarn \
+  && yarn --version
+ENV PATH="$HOME/.nvm/versions/node/v$NODE_VERSION/bin/:$PATH"
+
+# install Ruby using rbenv
+ENV RUBY_CONFIGURE_OPTS="--disable-install-rdoc"
+ENV PATH="$HOME/.rbenv/bin:$PATH"
+RUN git clone --depth 1 https://github.com/rbenv/rbenv.git ~/.rbenv \
+  && ~/.rbenv/bin/rbenv init \
+  && rbenv --version \
+  && mkdir "$(rbenv root)"/plugins/ \
+  && git clone --depth 1 https://github.com/rbenv/ruby-build.git "$(rbenv root)"/plugins/ruby-build \
+  && rbenv install 4.0.10 \
+  && rbenv global 4.0.10
+ENV PATH="$HOME/.rbenv/shims:$PATH"
+
+WORKDIR /rails/demo
+
+# install Rails and initialize a new Rails app
+RUN bundle init \
+  && bundle add rails --version "~> 8.1" \
+  && bundle update --bundler \
+  && bundle exec rails new . --force --skip-git --database=sqlite3 --javascript=esbuild --css=bootstrap --asset-pipeline=propshaft \
+  && sed -i 's/allow_browser/# allow_browser/g' app/controllers/application_controller.rb \
+  && bundle exec rails generate model Track title:string artist:string album:string genre:string \
+  && bundle exec rails generate controller tracks index show \
+  && sed -i 's/# root/root to: "tracks#index"\n  # root/g' config/routes.rb \
+  && sed -i 's/  root to: "tracks#index"/  root to: "tracks#index"\n  resources :tracks, only: [:index, :show]\n  post "scan", to: "tracks#scan"/' config/routes.rb \
+  && sed -i '/^class Track/a \ \ has_one_attached :audio' app/models/track.rb \
+  && sed -i 's/local: .*/local: { service: "Disk", root: "<%= ENV.fetch("MUSIC_DIR", "\/music") %>" }/' config/storage.yml \
+  && sed -i 's/config.active_storage.service = :local/config.active_storage.service = :local/' config/environments/production.rb \
+  && printf '%s\n' \
+  'class TracksController < ApplicationController' \
+  '  def index' \
+  '    @group = %w[album genre artist].include?(params[:by]) ? params[:by] : "album"' \
+  '    @tracks = Track.order(:artist, :album, :title)' \
+  '    @tracks = @tracks.where(@group => params[:value]) if params[:value].present?' \
+  '    @groups = Track.distinct.order(@group).pluck(@group)' \
+  '  end' \
+  '  def show' \
+  '    @track = Track.find(params[:id])' \
+  '    redirect_to rails_blob_path(@track.audio, disposition: "inline")' \
+  '  end' \
+  '  def scan' \
+  '    Dir.glob(File.join(ENV.fetch("MUSIC_DIR", "/music"), "**", "*.{mp3,flac,ogg,m4a,wav}")).each do |f|' \
+  '      parts = f.sub(ENV.fetch("MUSIC_DIR", "/music") + "/", "").split("/")' \
+  '      t = Track.find_or_initialize_by(title: File.basename(f, ".*"), album: parts[-2] || "Unknown", artist: parts[-3] || "Unknown", genre: parts[-4] || "Unknown")' \
+  '      next unless t.new_record?' \
+  '      t.save!' \
+  '      t.audio.attach(io: File.open(f), filename: File.basename(f))' \
+  '    end' \
+  '    redirect_to root_path' \
+  '  end' \
+  'end' > app/controllers/tracks_controller.rb \
+  && sed -i 's/allow_browser/# allow_browser/g' app/controllers/application_controller.rb \
+  && printf '%s\n' \
+  '<div class="container py-4">' \
+  '  <h1 class="mb-3">Music</h1>' \
+  '  <ul class="nav nav-pills mb-3">' \
+  '    <% %w[album genre artist].each do |g| %><li class="nav-item"><%= link_to g.capitalize, root_path(by: g), class: "nav-link #{"active" if g == @group}" %></li><% end %>' \
+  '    <li class="nav-item ms-auto"><%= button_to "Scan library", scan_path, class: "btn btn-outline-secondary" %></li>' \
+  '  </ul>' \
+  '  <div class="mb-3"><% @groups.each do |v| %><%= link_to v, root_path(by: @group, value: v), class: "badge text-bg-primary text-decoration-none me-1" %><% end %></div>' \
+  '  <audio id="player" controls class="w-100 mb-3 sticky-top"></audio>' \
+  '  <div class="list-group">' \
+  '    <% @tracks.each do |t| %>' \
+  '      <a href="#" class="list-group-item list-group-item-action" onclick="p=document.getElementById(\"player\");p.src=\"<%= track_path(t) %>\";p.play();return false;">' \
+  '        <strong><%= t.title %></strong> <small class="text-muted"><%= t.artist %> - <%= t.album %> (<%= t.genre %>)</small>' \
+  '      </a>' \
+  '    <% end %>' \
+  '  </div>' \
+  '</div>' > app/views/tracks/index.html.erb \
+  && bundle exec rails assets:precompile
+
+# new stage for Rails app
+FROM debian:trixie-slim as rails
+
+# install dependencies
+RUN apt update && apt upgrade -y \
+  && apt install -y --no-install-recommends --no-install-suggests libyaml-dev libssl-dev \
+  && apt install -y --no-install-recommends --no-install-suggests curl \
+  && rm -rf "/var/lib/apt/lists/*" \
+  && rm -rf /var/cache/apt/archives
+
+# add user and set home directory
+ARG USER=rails
+RUN useradd --create-home --shell /bin/bash $USER
+ARG HOME="/home/$USER"
+WORKDIR $HOME
+RUN mkdir -p /music && chown $USER /music
+VOLUME /music
+USER $USER
+
+# copy rbenv, Ruby and Rails App from install stage
+COPY --from=install $HOME/.rbenv $HOME/.rbenv
+ENV PATH="$HOME/.rbenv/shims:$PATH"
+COPY --from=install /rails/demo /rails/demo
+
+WORKDIR /rails/demo
+
+RUN mkdir -p tmp/sockets tmp/pids tmp/cache log storage
+
+ENV RAILS_ENV=production
+ENV MUSIC_DIR=/music
+
+EXPOSE 3000
+
+HEALTHCHECK --interval=35s --timeout=4s CMD curl --fail http://localhost:3000/up || exit 1
+
+CMD ["sh", "-c", "bundle exec rails db:prepare && bundle exec rails server -b '[::]' -p 3000"]
