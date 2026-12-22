@@ -8,7 +8,7 @@ RUN rm /bin/sh \
 
 # install dependencies
 RUN apt update && apt upgrade -y \
-  && apt install -y --no-install-recommends --no-install-suggests ca-certificates git curl libyaml-dev build-essential libssl-dev zlib1g-dev \
+  && apt install -y --no-install-recommends --no-install-suggests ca-certificates git curl libyaml-dev build-essential libssl-dev zlib1g-dev libreadline-dev libffi-dev libsqlite3-dev pkg-config \
   && rm -rf "/var/lib/apt/lists/*" \
   && rm -rf /var/cache/apt/archives
 
@@ -20,7 +20,7 @@ WORKDIR $HOME
 USER $USER
 
 # install Ruby, Node.js, Yarn
-ENV NODE_VERSION=26.13.1
+ENV NODE_VERSION=26.15.1
 RUN git clone --depth 1 https://github.com/nvm-sh/nvm.git ~/.nvm \
   && cd .nvm \
   && . $HOME/.nvm/nvm.sh \
@@ -54,10 +54,14 @@ RUN bundle init \
   && sed -i 's/allow_browser/# allow_browser/g' app/controllers/application_controller.rb \
   && bundle exec rails generate model Track title:string artist:string album:string genre:string \
   && bundle exec rails generate controller tracks index show \
-  && sed -i 's/# root/root to: "tracks#index"\n  # root/g' config/routes.rb \
-  && sed -i 's/  root to: "tracks#index"/  root to: "tracks#index"\n  resources :tracks, only: [:index, :show]\n  post "scan", to: "tracks#scan"/' config/routes.rb \
+  && printf '%s\n' \
+  'Rails.application.routes.draw do' \
+  '  root to: "tracks#index"' \
+  '  resources :tracks, only: [:index, :show]' \
+  '  post "scan", to: "tracks#scan"' \
+  'end' > config/routes.rb \
   && sed -i '/^class Track/a \ \ has_one_attached :audio' app/models/track.rb \
-  && sed -i 's/local: .*/local: { service: "Disk", root: "<%= ENV.fetch("MUSIC_DIR", "\/music") %>" }/' config/storage.yml \
+  && sed -i '/^  root:/ s|root:.*|root: <%= ENV.fetch("MUSIC_DIR", "\/music") %>|' config/storage.yml \
   && sed -i 's/config.active_storage.service = :local/config.active_storage.service = :local/' config/environments/production.rb \
   && printf '%s\n' \
   'class TracksController < ApplicationController' \
@@ -108,7 +112,7 @@ FROM debian:trixie-slim as rails
 # install dependencies
 RUN apt update && apt upgrade -y \
   && apt install -y --no-install-recommends --no-install-suggests libyaml-dev libssl-dev \
-  && apt install -y --no-install-recommends --no-install-suggests curl \
+  && apt install -y --no-install-recommends --no-install-suggests curl libsqlite3-0 \
   && rm -rf "/var/lib/apt/lists/*" \
   && rm -rf /var/cache/apt/archives
 
